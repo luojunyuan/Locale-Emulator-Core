@@ -932,6 +932,10 @@ NTSTATUS HookSysCall_Wow64(HOOK_PORT_GLOBAL_INFO *GlobalInfo)
 
     _mm_storeu_ps((float *)Wow64SyscallJumpStub, Temp);
 
+    // On ARM64 WOW64, xtajit.dll JIT-compiles x86 code; flush its cache so
+    // the patched bytes are re-translated instead of using the cached version.
+    NtFlushInstructionCache(NtCurrentProcess(), Wow64SyscallJumpStub, Wow64FsC0Size);
+
     if (StubSysEnterProtect != PAGE_EXECUTE_READWRITE)
         ProtectVirtualMemory(StubSysEnter, Wow64FsC0Size, StubSysEnterProtect, &StubSysEnterProtect);
 
@@ -959,6 +963,8 @@ NTSTATUS UnHookSysCall_Wow64(HOOK_PORT_GLOBAL_INFO *GlobalInfo)
         return Status;
 
     _mm_storeu_ps((float *)Wow64SyscallJumpStub, _mm_loadu_ps((float *)GlobalInfo->User.Wow64FsC0Backup));
+
+    NtFlushInstructionCache(NtCurrentProcess(), Wow64SyscallJumpStub, 0x10);
 
     if (Protect != PAGE_EXECUTE_READWRITE)
         ProtectVirtualMemory(Wow64SyscallJumpStub, 0x10, Protect, &Protect);
