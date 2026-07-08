@@ -553,6 +553,9 @@ public:
         API_POINTER(SetWindowLongA)             StubSetWindowLongA;
         API_POINTER(GetWindowLongA)             StubGetWindowLongA;
         API_POINTER(IsWindowUnicode)            StubIsWindowUnicode;
+        API_POINTER(SendMessageA)               StubSendMessageA;
+        API_POINTER(SetWindowTextA)             StubSetWindowTextA;
+        API_POINTER(CreateWindowExA)            StubCreateWindowExA;
         API_POINTER(GetClipboardData)           StubGetClipboardData;
         API_POINTER(SetClipboardData)           StubSetClipboardData;
         API_POINTER(GetDC)                      StubGetDC;
@@ -710,6 +713,7 @@ public:
     NTSTATUS HackUserDefaultLCID(PVOID Kernel32);
     NTSTATUS HackUserDefaultLCID2(PVOID Kernel32);
     NTSTATUS HackAnsiOemCodeHashNodes();
+    NTSTATUS HackGetACP(PVOID Kernel32);
     NTSTATUS InjectSelfToChildProcess(HANDLE Process, PCLIENT_ID Cid);
 
     /************************************************************************

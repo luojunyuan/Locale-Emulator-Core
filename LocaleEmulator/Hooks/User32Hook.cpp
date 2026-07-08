@@ -1417,6 +1417,127 @@ PVOID FindNtUserDefSetText(PVOID User32)
     return NtUserDefSetText;
 }
 
+// Hook SendMessageA: when WM_SETTEXT is sent to a Unicode window, the ANSI
+// string in lParam is normally re-encoded to Unicode by SendMessageA using
+// the internal NLS hash-node cache (code page 936 on this ARM64 CHPE system).
+// Intercept here and do the conversion ourselves with the Leb's code page so
+// that window titles set via SetWindowTextA / SendMessageA(WM_SETTEXT) display
+// the correct Japanese characters even though the NLS cache wasn't refreshed.
+// Hook SetWindowTextA: convert the ANSI title using the Leb code page and
+// call SetWindowTextW, bypassing the internal NLS-cache conversion entirely.
+BOOL NTAPI LeSetWindowTextA(HWND hWnd, LPCSTR lpString)
+{
+    PLeGlobalData GlobalData = LeGetGlobalData();
+    UINT CodePage = GlobalData->GetLeb()->AnsiCodePage;
+
+    if (lpString != nullptr)
+    {
+        int wlen = MultiByteToWideChar(CodePage, 0, lpString, -1, nullptr, 0);
+        if (wlen > 0)
+        {
+            PWSTR WideStr = (PWSTR)AllocStack((wlen + 1) * sizeof(WCHAR));
+            if (MultiByteToWideChar(CodePage, 0, lpString, -1, WideStr, wlen) > 0)
+            {
+                API_POINTER(SetWindowTextW) SetWindowTextW;
+                PLDR_MODULE User32Ldr = FindLdrModuleByName(&USTR(L"user32.dll"));
+                if (User32Ldr != nullptr)
+                    *(PVOID *)&SetWindowTextW = LookupExportTable(User32Ldr->DllBase, USER32_SetWindowTextW);
+                else
+                    *(PVOID *)&SetWindowTextW = nullptr;
+
+                if (SetWindowTextW != nullptr)
+                    return SetWindowTextW(hWnd, WideStr);
+            }
+        }
+    }
+
+    return GlobalData->HookStub.StubSetWindowTextA(hWnd, lpString);
+}
+
+// Hook CreateWindowExA: let the original API create the window (so that ANSI
+// WndProc registration and other internal state are set up correctly), then
+// immediately overwrite the title with a correctly-encoded Unicode version.
+// This fixes window titles set at creation time (the lpWindowName parameter)
+// which would otherwise be ANSI→Unicode-converted using the wrong code page.
+HWND WINAPI LeCreateWindowExA(
+    DWORD     dwExStyle,
+    LPCSTR    lpClassName,
+    LPCSTR    lpWindowName,
+    DWORD     dwStyle,
+    int       X,
+    int       Y,
+    int       nWidth,
+    int       nHeight,
+    HWND      hWndParent,
+    HMENU     hMenu,
+    HINSTANCE hInstance,
+    LPVOID    lpParam
+)
+{
+    PLeGlobalData GlobalData = LeGetGlobalData();
+
+    HWND hWnd = GlobalData->HookStub.StubCreateWindowExA(
+        dwExStyle, lpClassName, lpWindowName, dwStyle,
+        X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
+
+    // Fix the title: if a non-empty title was provided, re-encode it with the
+    // correct code page and overwrite the (wrong) title set by the ANSI API.
+    if (hWnd != nullptr && lpWindowName != nullptr && lpWindowName[0] != 0)
+    {
+        UINT CodePage = GlobalData->GetLeb()->AnsiCodePage;
+        int wlen = MultiByteToWideChar(CodePage, 0, lpWindowName, -1, nullptr, 0);
+        if (wlen > 0)
+        {
+            PWSTR WideTitle = (PWSTR)AllocStack((wlen + 1) * sizeof(WCHAR));
+            if (MultiByteToWideChar(CodePage, 0, lpWindowName, -1, WideTitle, wlen) > 0)
+            {
+                API_POINTER(SetWindowTextW) SetWindowTextW;
+                PLDR_MODULE User32Ldr = FindLdrModuleByName(&USTR(L"user32.dll"));
+                if (User32Ldr != nullptr)
+                    *(PVOID *)&SetWindowTextW = LookupExportTable(User32Ldr->DllBase, USER32_SetWindowTextW);
+                else
+                    *(PVOID *)&SetWindowTextW = nullptr;
+
+                if (SetWindowTextW != nullptr)
+                    SetWindowTextW(hWnd, WideTitle);
+            }
+        }
+    }
+
+    return hWnd;
+}
+
+LRESULT NTAPI LeSendMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
+{
+    PLeGlobalData GlobalData = LeGetGlobalData();
+
+    if (Msg == WM_SETTEXT && lParam != 0 && GlobalData->HookStub.StubIsWindowUnicode(hWnd))
+    {
+        LPCSTR AnsiStr = (LPCSTR)lParam;
+        UINT CodePage = GlobalData->GetLeb()->AnsiCodePage;
+
+        API_POINTER(SendMessageW) SendMessageW;
+        PLDR_MODULE User32Ldr = FindLdrModuleByName(&USTR(L"user32.dll"));
+        if (User32Ldr != nullptr)
+            *(PVOID *)&SendMessageW = LookupExportTable(User32Ldr->DllBase, USER32_SendMessageW);
+        else
+            *(PVOID *)&SendMessageW = nullptr;
+
+        if (SendMessageW != nullptr)
+        {
+            int wlen = MultiByteToWideChar(CodePage, 0, AnsiStr, -1, nullptr, 0);
+            if (wlen > 0)
+            {
+                PWSTR WideStr = (PWSTR)AllocStack((wlen + 1) * sizeof(WCHAR));
+                if (MultiByteToWideChar(CodePage, 0, AnsiStr, -1, WideStr, wlen) > 0)
+                    return SendMessageW(hWnd, WM_SETTEXT, wParam, (LPARAM)WideStr);
+            }
+        }
+    }
+
+    return GlobalData->HookStub.StubSendMessageA(hWnd, Msg, wParam, lParam);
+}
+
 LRESULT CALLBACK SendMessageWorkerProbe(HWND hWnd, UINT Message, WPARAM wParam, LPARAM lParam)
 {
     PVOID *StackFrame, *PrevFrame;
@@ -1553,6 +1674,9 @@ NTSTATUS LeGlobalData::HookUser32Routines(PVOID User32)
         LeHookFromEAT(User32, USER32, SetWindowLongA),
         LeHookFromEAT(User32, USER32, GetWindowLongA),
         LeHookFromEAT(User32, USER32, IsWindowUnicode),
+        LeHookFromEAT(User32, USER32, SendMessageA),
+        LeHookFromEAT(User32, USER32, SetWindowTextA),
+        LeHookFromEAT(User32, USER32, CreateWindowExA),
 
         LeHookFromEAT(User32, USER32, GetClipboardData),
         LeHookFromEAT(User32, USER32, SetClipboardData),
@@ -1576,6 +1700,9 @@ NTSTATUS LeGlobalData::UnHookUser32Routines()
     Mp::RestoreMemory(HookStub.StubSetWindowLongA);
     Mp::RestoreMemory(HookStub.StubGetWindowLongA);
     Mp::RestoreMemory(HookStub.StubIsWindowUnicode);
+    Mp::RestoreMemory(HookStub.StubSendMessageA);
+    Mp::RestoreMemory(HookStub.StubSetWindowTextA);
+    Mp::RestoreMemory(HookStub.StubCreateWindowExA);
 
     Mp::RestoreMemory(HookStub.StubGetClipboardData);
     Mp::RestoreMemory(HookStub.StubSetClipboardData);
