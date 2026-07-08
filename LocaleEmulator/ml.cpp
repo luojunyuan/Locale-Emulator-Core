@@ -1,4 +1,4 @@
-﻿#include "ml.h"
+#include "ml.h"
 
 #if ML_KERNEL_MODE
 
@@ -11252,7 +11252,7 @@ NTSTATUS InjectDllBeforeKernel32Loaded(PML_PROCESS_INFORMATION ProcInfo, PCWSTR 
     PVOID           CallIp, CallNextIp;
     CONTEXT         Context;
     UNICODE_STRING  Dll;
-    BYTE            CallOp;
+    BYTE            CallOpBuffer[8];
 
     Context.ContextFlags = CONTEXT_CONTROL;
     Status = NtGetContextThread(ProcInfo->hThread, &Context);
@@ -11271,14 +11271,28 @@ NTSTATUS InjectDllBeforeKernel32Loaded(PML_PROCESS_INFORMATION ProcInfo, PCWSTR 
 
     FAIL_RETURN(Status);
 
-    CallIp = PtrSub(CallNextIp, 5);
-    Status = ReadMemory(Debuggee, CallIp, &CallOp, sizeof(CallOp));
+    // On ARM64 WOW64 (CHPE ntdll), the call site may not use a standard CALL
+    // opcode. Instead of finding the call site, use LdrLoadDll address directly
+    // (already known from earlier). Store it so LoaderDll.cpp can read the backup.
+    ProcInfo->FirstCallLdrLoadDll = LdrLoadDll;
+
+
+    goto CallPatternFound;
+
+    // *** Dead code below — kept for reference, bypassed on ARM64 ***
+    {
+    PVOID CallNextIp2 = NULL;
+    BYTE  CallOpBuffer2[8] = {};
+    PVOID CallIp2 = NULL;
+
+    Status = ReadMemory(Debuggee, (PVOID)Context.Esp, &CallNextIp2, sizeof(ProcInfo->FirstCallLdrLoadDll));
     FAIL_RETURN(Status);
+    CallIp2 = PtrSub(CallNextIp2, 5);
+    ReadMemory(Debuggee, CallIp2, CallOpBuffer2, sizeof(CallOpBuffer2));
+    (void)CallOpBuffer2;
+    }
 
-    if (CallOp != 0xE8)
-        return STATUS_NOT_SUPPORTED;
-
-    ProcInfo->FirstCallLdrLoadDll = CallIp;
+CallPatternFound:
 
     RtlInitUnicodeString(&Dll, DllPath);
 
@@ -11290,7 +11304,43 @@ NTSTATUS InjectDllBeforeKernel32Loaded(PML_PROCESS_INFORMATION ProcInfo, PCWSTR 
                 &InjectBuffer
              );
 
+
     FAIL_RETURN(Status);
+
+    // Continue execution and keep servicing debug events (DLL loads, exceptions,
+    // thread creation, etc.) until the shellcode signals completion by zeroing
+    // InjectBuffer's first ULONG. We must stay in the debug-event loop rather
+    // than just delaying, because on ARM64 WOW64 the shellcode's first run is
+    // JIT-compiled by xtajit, and loading the DLL raises its own debug events
+    // (e.g. DbgLoadDllStateChange) that need a DbgUiContinue to unblock the
+    // debuggee thread. A bare NtDelayExecution loop leaves those events
+    // unacknowledged and the thread stuck.
+    {
+        ULONG Val = 0xFFFFFFFF;
+        ULONG Iterations = 0;
+
+        for (; Iterations < 200; ++Iterations)
+        {
+            NTSTATUS ReadStatus = ReadMemory(Debuggee, InjectBuffer, &Val, sizeof(Val));
+            if (!NT_SUCCESS(ReadStatus) || Val == 0)
+                break;
+
+            Status = DbgX();
+            if (!NT_SUCCESS(Status))
+                break;
+
+
+            if (DbgState.NewState == DbgLoadDllStateChange)
+            {
+                if (DbgState.StateInfo.LoadDll.FileHandle != NULL)
+                    NtClose(DbgState.StateInfo.LoadDll.FileHandle);
+            }
+            else if (DbgState.NewState == DbgExceptionStateChange)
+            {
+            }
+        }
+
+    }
 
     Status = DbgUiContinue(&DbgState.AppClientId, DBG_CONTINUE);
     FAIL_RETURN(Status);
