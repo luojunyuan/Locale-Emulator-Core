@@ -97,7 +97,16 @@ LeCreateProcess2(
 
 	CopyMemory(&LePeb->Leb, Leb, FIELD_OFFSET(LEB, NumberOfRegistryRedirectionEntries) + ExtraSize);
 
-	LePeb->LdrLoadDllAddress = GetCallDestination(ProcessInfo.FirstCallLdrLoadDll);
+	// On ARM64 WOW64, FirstCallLdrLoadDll is set to LdrLoadDll address directly.
+	// On x86/x64, it's a CALL site; use GetCallDestination to find LdrLoadDll.
+	{
+		BYTE firstByte = 0;
+		ReadMemory(ProcessInfo.hProcess, ProcessInfo.FirstCallLdrLoadDll, &firstByte, 1);
+		if (firstByte == 0xE8)
+			LePeb->LdrLoadDllAddress = GetCallDestination(ProcessInfo.FirstCallLdrLoadDll);
+		else
+			LePeb->LdrLoadDllAddress = ProcessInfo.FirstCallLdrLoadDll;
+	}
 	LePeb->LdrLoadDllBackupSize = LDR_LOAD_DLL_BACKUP_SIZE;
 	ReadMemory(ProcessInfo.hProcess, LePeb->LdrLoadDllAddress, LePeb->LdrLoadDllBackup, LDR_LOAD_DLL_BACKUP_SIZE);
 
