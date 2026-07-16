@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32"><Configuration>Release</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7473A1DD-B770-4541-8426-7DFBE745D940}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>true</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>Unicode</CharacterSet><WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Label="Shared" />
+  <ImportGroup Label="PropertySheets"><Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" /></ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)obj\$(ProjectName)\$(Configuration)\</IntDir>
+    <TargetName>LEArm64Hook</TargetName>
+    <ExecutablePath>..\..\_Compilers;$(ExecutablePath)</ExecutablePath>
+    <IncludePath>..\..\_WDK\WIN8\Include\shared;..\..\_WDK\WIN8\Include\um;..\..\_WDK\WIN8\Include\km;..\..\_WDK\WIN7\inc\api;..\..\_WDK\WIN7\inc\crt;..\..\_WDK\WIN7\inc\ddk;..\..\_WDK\WIN7\inc\api\crt\stl60;..\..\_Headers;..\..\LocaleEmulator;$(IncludePath)</IncludePath>
+    <LibraryPath>..\..\_Libs;..\..\_WDK\WIN7\lib\win7\i386;..\..\_WDK\WIN7\lib\Crt\i386;$(LibraryPath)</LibraryPath>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel><SDLCheck>false</SDLCheck><ConformanceMode>false</ConformanceMode>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><CallingConvention>FastCall</CallingConvention>
+      <FunctionLevelLinking>true</FunctionLevelLinking><BufferSecurityCheck>false</BufferSecurityCheck>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks><SupportJustMyCode>false</SupportJustMyCode>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;_USRDLL;USE_NT_VER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/arch:SSE /GS- %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation>
+      <ModuleDefinitionFile>Hook.def</ModuleDefinitionFile><OptimizeReferences>true</OptimizeReferences>
+      <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
+      <AdditionalDependencies>undoc_ntdll.lib;undoc_k32.lib;undoc_apphelp.lib;ntdll.lib;Imm32.lib;Shlwapi.lib;DbgHelp.lib;User32.lib;Gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Hook.cpp" />
+    <ClCompile Include="HookEngine.cpp" />
+    <ClCompile Include="InstallHooks.cpp" />
+    <ClCompile Include="LocaleHooks.cpp" />
+    <ClCompile Include="UiHooks.cpp" />
+    <ClCompile Include="CompatibilityHooks.cpp" />
+    <ClCompile Include="ProcessHooks.cpp" />
+    <ClCompile Include="..\Common\Inject.cpp" />
+    <ClCompile Include="..\..\LocaleEmulator\ml.cpp"><ObjectFileName>$(IntDir)ml.obj</ObjectFileName></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Hook.h" />
+    <ClInclude Include="..\Common\LeArm64.h" />
+    <None Include="Hook.def" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets" />
+</Project>

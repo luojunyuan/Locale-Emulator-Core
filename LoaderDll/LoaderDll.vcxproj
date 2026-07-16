@@ -89,12 +89,15 @@
     <ClCompile Include="LoaderDll.cpp">
       <AdditionalOptions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'"> /GL /GS- /arch:SSE /MP   /GL /GS- /arch:SSE /MP </AdditionalOptions>
     </ClCompile>
+    <ClCompile Include="Arm64.cpp" />
+    <ClCompile Include="..\Arm64\Common\Inject.cpp" />
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="LoaderDll.def" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="LoaderDll.h" />
+    <ClInclude Include="Arm64.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
